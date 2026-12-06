@@ -57,9 +57,9 @@
   var gl = glCv.getContext('webgl', { alpha: false, antialias: false });
   var glProg = null, uTime = null, uRes = null, uMouse = null;
 
-  // Offscreen low-res metaball canvas for true gooey liquid surface tension on entrance
+  // Offscreen low-res metaball canvas (140x140 for locked 60fps on desktop & mobile)
   var mbCv = document.createElement('canvas');
-  mbCv.width = 220; mbCv.height = 220;
+  mbCv.width = 140; mbCv.height = 140;
   var mbCtx = mbCv.getContext('2d', { willReadFrequently: true });
 
   if (gl) {
@@ -131,8 +131,8 @@
     }
   }
 
-  var WAVE_START = 2950;
-  var WAVE_DUR   = 1950;
+  var WAVE_START = 2850;
+  var WAVE_DUR   = 2300;
 
   var oldOverflow = document.documentElement.style.overflow;
   document.documentElement.style.overflow = 'hidden';
@@ -150,22 +150,22 @@
   var DOT_POLY = [[206, -124], [290, -124], [290, -38], [206, -38]];
   var CX_OFF = -32, CY_OFF = 0;
 
-  // Metaball coalesce droplets (normalized in metaball canvas space)
+  // Metaball coalesce droplets (in 140x140 metaball space)
   var mbDrops = [
-    { ang: -2.4, dist: 92, r: 28, delay: 0 },
-    { ang: -1.1, dist: 86, r: 24, delay: 35 },
-    { ang:  0.2, dist: 90, r: 26, delay: 15 },
-    { ang:  1.4, dist: 88, r: 30, delay: 55 },
-    { ang:  2.6, dist: 94, r: 25, delay: 25 },
-    { ang: -0.4, dist: 82, r: 22, delay: 75 }
+    { ang: -2.4, dist: 58, r: 18, delay: 0 },
+    { ang: -1.1, dist: 54, r: 15, delay: 35 },
+    { ang:  0.2, dist: 57, r: 17, delay: 15 },
+    { ang:  1.4, dist: 55, r: 19, delay: 55 },
+    { ang:  2.6, dist: 60, r: 16, delay: 25 },
+    { ang: -0.4, dist: 52, r: 14, delay: 75 }
   ];
 
   // Orbiting glossy liquid droplets around the 3D logo
   var orbitDrops = [
-    { a: 0.4, rx: 278, ry: 206, sp:  1.05, r: 10.5 },
-    { a: 2.3, rx: 312, ry: 232, sp: -0.82, r: 7.5 },
-    { a: 4.1, rx: 255, ry: 192, sp:  1.28, r: 6.5 },
-    { a: 5.4, rx: 334, ry: 246, sp: -0.68, r: 9.0 }
+    { a: 0.4, rx: 278, ry: 206, sp:  0.92, r: 10.5 },
+    { a: 2.3, rx: 312, ry: 232, sp: -0.72, r: 7.5 },
+    { a: 4.1, rx: 255, ry: 192, sp:  1.12, r: 6.5 },
+    { a: 5.4, rx: 334, ry: 246, sp: -0.60, r: 9.0 }
   ];
 
   // Connected stalactite liquid drips + detached falling beads on the rising wave
@@ -174,18 +174,21 @@
     tendrils.push({
       u: (ti + 0.35 + Math.random() * 0.3) / 11,
       w: 16 + Math.random() * 20,
-      len: 46 + Math.random() * 78,
-      detach: 0.38 + Math.random() * 0.25,
-      r: 7 + Math.random() * 10
+      len: 44 + Math.random() * 72,
+      detach: 0.40 + Math.random() * 0.24,
+      r: 7 + Math.random() * 9
     });
   }
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function smoothstep(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
   function easeOutCubic(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+  function easeOutQuart(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 4); }
   function easeInOutCubic(t) { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-  function easeOutBack(t) {
+  function easeInOutQuint(t) { t = clamp(t, 0, 1); return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2; }
+  function easeOutBackSoft(t) {
     t = clamp(t, 0, 1);
-    var c1 = 1.70158, c3 = c1 + 1;
+    var c1 = 1.20, c3 = c1 + 1;
     return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
   }
 
@@ -336,11 +339,11 @@
 
   // ── True Gooey Metaball Coalesce Pass (0.0s - 0.85s) ──
   function drawMetaballCoalesce(t, cx, cy, scaleBase) {
-    if (t >= 860) return;
-    var S = 220, half = 110;
+    if (t >= 880) return;
+    var S = 140, half = 70;
     mbCtx.clearRect(0, 0, S, S);
-    var coreP = clamp((t - 180) / 420, 0, 1);
-    var fadeOut = 1 - clamp((t - 520) / 300, 0, 1);
+    var coreP = clamp((t - 160) / 440, 0, 1);
+    var fadeOut = 1 - smoothstep((t - 480) / 360);
     if (fadeOut <= 0) return;
 
     function softBlob(x, y, r) {
@@ -355,7 +358,7 @@
     }
 
     // Center liquid pool growing as droplets fuse
-    if (coreP > 0) softBlob(half, half, 12 + easeOutCubic(coreP) * 44);
+    if (coreP > 0) softBlob(half, half, 8 + easeOutCubic(coreP) * 28);
 
     for (var i = 0; i < mbDrops.length; i++) {
       var d = mbDrops[i];
@@ -496,37 +499,38 @@
       ctx.restore();
     }
 
-    // 3. Living 3D Extruded Logo (NEVER freezes during the liquid wave!)
-    var introP = clamp((t - 360) / 820, 0, 1);
+    // 3. Living 3D Extruded Logo (seamless entrance into continuous silky 3D orbit)
+    var introP = clamp((t - 340) / 960, 0, 1);
     if (introP > 0) {
-      var eBack = easeOutBack(introP);
-      var eCubic = easeOutCubic(introP);
-      var liveT = Math.max(0, t - 750) * 0.001;
+      var eBack = easeOutBackSoft(introP);
+      var eQuart = easeOutQuart(introP);
+      var liveT = t * 0.001;
+      var orbitBlend = smoothstep((t - 400) / 1100);
 
       // Soft breathing molten crimson halo behind the 3D logo
-      var haloR = (260 + Math.sin(liveT * 2.2) * 18) * scaleBase;
+      var haloR = (260 + Math.sin(liveT * 2.0) * 18) * scaleBase;
       var hg = ctx.createRadialGradient(cx, cy, 20 * scaleBase, cx, cy, haloR);
-      hg.addColorStop(0, 'rgba(252, 28, 48, 0.30)');
+      hg.addColorStop(0, 'rgba(252, 28, 48, ' + (0.30 * eQuart).toFixed(3) + ')');
       hg.addColorStop(1, 'rgba(252, 28, 48, 0)');
       ctx.fillStyle = hg;
       ctx.beginPath();
       ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
       ctx.fill();
 
-      var baseRX =  0.22 + Math.sin(liveT * 1.45) * 0.13 - mouseY * 0.16;
-      var baseRY = -0.32 + Math.cos(liveT * 1.15) * 0.18 + mouseX * 0.22;
-      var baseRZ = -0.20 + Math.sin(liveT * 0.90) * 0.05;
+      var baseRX =  0.22 + Math.sin(liveT * 1.25) * 0.12 * orbitBlend - mouseY * 0.16;
+      var baseRY = -0.32 + Math.cos(liveT * 1.00) * 0.17 * orbitBlend + mouseX * 0.22;
+      var baseRZ = -0.20 + Math.sin(liveT * 0.80) * 0.045 * orbitBlend;
 
-      var rx = (1 - eCubic) * 0.52 + baseRX;
-      var ry = (1 - eCubic) * -0.95 + baseRY;
-      var rz = (1 - eCubic) * -0.40 + baseRZ;
-      var scale = scaleBase * (0.32 + 0.68 * eBack);
-      var shinePhase = ((t - 1020) % 2100) / 760;
+      var rx = (1 - eQuart) * 0.46 + baseRX;
+      var ry = (1 - eQuart) * -0.82 + baseRY;
+      var rz = (1 - eQuart) * -0.34 + baseRZ;
+      var scale = scaleBase * (0.36 + 0.64 * eBack);
+      var shinePhase = ((t - 1020) % 2200) / 820;
 
       // Orbiting glossy liquid droplets
-      if (t > 880) {
+      if (t > 850) {
         ctx.save();
-        ctx.globalAlpha = clamp((t - 880) / 480, 0, 0.90);
+        ctx.globalAlpha = smoothstep((t - 850) / 550) * 0.90;
         for (var oi = 0; oi < orbitDrops.length; oi++) {
           var od = orbitDrops[oi];
           var ang = od.a + liveT * od.sp;
@@ -536,21 +540,21 @@
       }
 
       ctx.save();
-      ctx.globalAlpha = clamp(introP * 2.2, 0, 1);
+      ctx.globalAlpha = smoothstep(introP * 1.8);
       drawExtrudedShape(C_POLY, 78, rx, ry, rz, cx, cy, scale, [0, 0, 0], shinePhase, C_HIGHLIGHT);
 
-      // Floating 3D cube stretches off the C's tip with a pinched gooey liquid bridge!
-      var dotP = clamp((t - 620) / 650, 0, 1);
+      // Floating 3D cube glides smoothly off the C's tip with a pinched gooey liquid bridge
+      var dotP = clamp((t - 580) / 760, 0, 1);
       if (dotP > 0) {
-        var dBack = easeOutBack(dotP);
+        var dBack = easeOutBackSoft(dotP);
         if (dotP < 0.72) {
-          var neckAlpha = 1 - clamp((dotP - 0.42) / 0.30, 0, 1);
+          var neckAlpha = 1 - smoothstep((dotP - 0.36) / 0.36);
           var pA = project(rotate3D(135 + CX_OFF, -110 + CY_OFF, 10, rx, ry, rz), cx, cy, scale);
           var pB = project(rotate3D(135 + dBack * 112 + CX_OFF, -110 + dBack * 28 + CY_OFF, 10, rx, ry, rz), cx, cy, scale);
           ctx.save();
           ctx.globalAlpha = neckAlpha * 0.94;
           ctx.strokeStyle = '#fc1c30';
-          ctx.lineWidth = (1 - dotP * 0.85) * 32 * scale;
+          ctx.lineWidth = (1 - dotP * 0.85) * 30 * scale;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(pA[0], pA[1]);
@@ -559,35 +563,23 @@
           ctx.restore();
         }
 
-        var dotBobX = Math.sin(liveT * 1.8 + 1.1) * 7;
-        var dotBobY = Math.cos(liveT * 2.1) * 11;
-        var dotBobZ = Math.sin(liveT * 1.6) * 14;
-        var splitX = (1 - dBack) * -110 + dotBobX;
-        var splitY = (1 - dBack) *  -15 + dotBobY;
+        var dotBobX = Math.sin(liveT * 1.55 + 1.1) * 7 * orbitBlend;
+        var dotBobY = Math.cos(liveT * 1.85) * 10 * orbitBlend;
+        var dotBobZ = Math.sin(liveT * 1.40) * 12 * orbitBlend;
+        var splitX = (1 - dBack) * -108 + dotBobX;
+        var splitY = (1 - dBack) *  -14 + dotBobY;
         drawExtrudedShape(
           DOT_POLY, 72,
-          rx + Math.sin(liveT * 1.9) * 0.08,
-          ry + Math.cos(liveT * 1.5) * 0.08,
-          rz + Math.sin(liveT * 1.3) * 0.06,
-          cx, cy, scale * (0.45 + 0.55 * clamp(dotP * 1.4, 0, 1)),
+          rx + Math.sin(liveT * 1.6) * 0.07 * orbitBlend,
+          ry + Math.cos(liveT * 1.3) * 0.07 * orbitBlend,
+          rz + Math.sin(liveT * 1.1) * 0.05 * orbitBlend,
+          cx, cy, scale * (0.48 + 0.52 * smoothstep(dotP * 1.4)),
           [splitX, splitY, dotBobZ],
           shinePhase - 0.12, null
         );
       }
       ctx.restore();
     }
-
-    // Subtle molten progress hairline at bottom (swallowed naturally by the rising liquid wave)
-    var barW = Math.min(180, W * 0.36);
-    var barX = (W - barW) * 0.5;
-    var barY = H - 36;
-    var prog = clamp(t / WAVE_START, 0, 1);
-    ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.fillRect(barX, barY, barW, 3);
-    ctx.fillStyle = '#fc1c30';
-    ctx.fillRect(barX, barY, barW * prog, 3);
-    ctx.restore();
   }
 
   function frame(now) {
@@ -595,8 +587,8 @@
     var t = now - start;
     var tSec = t * 0.001;
 
-    mouseX += (targetMX - mouseX) * 0.08;
-    mouseY += (targetMY - mouseY) * 0.08;
+    mouseX += (targetMX - mouseX) * 0.07;
+    mouseY += (targetMY - mouseY) * 0.07;
 
     ctx.clearRect(0, 0, W, H);
 
@@ -606,25 +598,31 @@
       drawFluidBackdrop(tSec);
       drawLogoAndLiquidFX(t, tSec);
     } else {
-      var we = easeInOutCubic(wp);
-      var amp = Math.sin(wp * Math.PI) * Math.min(115, H * 0.16) + 22;
-      var baseY = H + amp * 1.6 - we * (H + amp * 4.4);
+      // Silky quintic S-curve wave rise with soft final feather
+      var we = easeInOutQuint(wp);
+      var waveEnv = Math.sin(wp * Math.PI);
+      var amp = waveEnv * Math.min(108, H * 0.15) + 18;
+      var baseY = H + amp * 1.8 - we * (H + amp * 4.8);
+      var exitFade = wp > 0.86 ? (1 - smoothstep((wp - 0.86) / 0.14)) : 1;
+
+      ctx.save();
+      ctx.globalAlpha = exitFade;
 
       // Layer 1: Deep obsidian-crimson trailing wave lip
       ctx.save();
-      buildLiquidClipPath(baseY + 46, amp * 1.24, tSec, 1.5);
+      buildLiquidClipPath(baseY + 46, amp * 1.22, tSec, 1.5);
       ctx.fillStyle = '#360208';
       ctx.fill();
       ctx.restore();
 
       // Layer 2: Translucent molten crimson mid-wave lip
       ctx.save();
-      buildLiquidClipPath(baseY + 20, amp * 1.10, tSec, 0.75);
+      buildLiquidClipPath(baseY + 20, amp * 1.08, tSec, 0.75);
       ctx.fillStyle = 'rgba(215, 16, 36, 0.74)';
       ctx.fill();
       ctx.restore();
 
-      // Layer 3: Live WebGL fluid + live orbiting 3D logo clipped by the primary wave!
+      // Layer 3: Live WebGL fluid + live orbiting 3D logo clipped by the primary wave
       ctx.save();
       buildLiquidClipPath(baseY, amp, tSec, 0);
       ctx.clip();
@@ -633,7 +631,6 @@
       ctx.restore();
 
       // Connected stretchy stalactite drips + pinched-off falling beads along the wave edge
-      var waveEnv = Math.sin(wp * Math.PI);
       ctx.save();
       for (var d = 0; d < tendrils.length; d++) {
         var tr = tendrils[d];
@@ -642,13 +639,12 @@
         if (wy > -140 && wy < H + 80) {
           var stretchLen = tr.len * waveEnv;
           drawTendril(wx, wy, tr.w, stretchLen, wp);
-          // Once wave accelerates past detach point, a glossy bead pinches off & drops
           if (wp > tr.detach) {
             var fallT = (wp - tr.detach) / (1 - tr.detach);
-            var dropY = wy + stretchLen + fallT * fallT * 210;
-            ctx.globalAlpha = clamp((1 - fallT) * 1.3, 0, 0.92);
-            drawGlossyDroplet(wx, dropY, tr.r, 1.45 + fallT * 0.7);
-            ctx.globalAlpha = 1;
+            var dropY = wy + stretchLen + fallT * fallT * 200;
+            ctx.globalAlpha = exitFade * clamp((1 - fallT) * 1.3, 0, 0.90);
+            drawGlossyDroplet(wx, dropY, tr.r, 1.4 + fallT * 0.65);
+            ctx.globalAlpha = exitFade;
           }
         }
       }
@@ -660,11 +656,13 @@
         var y = waveY(u, baseY, amp, tSec, 0);
         if (i === 0) ctx.moveTo(0, y); else ctx.lineTo(u * W, y);
       }
-      ctx.strokeStyle = 'rgba(255, 86, 102, 0.90)';
+      ctx.strokeStyle = 'rgba(255, 86, 102, 0.88)';
       ctx.lineWidth = 6;
-      ctx.shadowColor = 'rgba(252, 28, 48, 0.75)';
+      ctx.shadowColor = 'rgba(252, 28, 48, 0.72)';
       ctx.shadowBlur = 18;
       ctx.stroke();
+      ctx.restore();
+
       ctx.restore();
 
       if (wp >= 1) {
