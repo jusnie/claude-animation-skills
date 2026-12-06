@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Improved 3D Logo Website Intro</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background: #0b0d12;
+    color: #f4f6fa;
+  }
+  main {
+    min-height: 100vh;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    padding: 32px;
+    gap: 14px;
+    background: radial-gradient(circle at 50% 35%, #191d29 0%, #0b0d12 72%);
+  }
+  main h1 {
+    margin: 0;
+    font-size: clamp(2rem, 5vw, 3.6rem);
+    letter-spacing: -0.03em;
+  }
+  main p {
+    margin: 0;
+    color: #9aa3b5;
+    font-size: 1.05rem;
+  }
+  .replay-btn {
+    margin: 14px auto 0;
+    padding: 12px 26px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    background: rgba(255, 36, 56, 0.14);
+    color: #fff;
+    font-weight: 600;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: transform 0.2s, background 0.2s;
+  }
+  .replay-btn:hover {
+    background: rgba(255, 36, 56, 0.3);
+    transform: translateY(-1px);
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== INTRO START: paste this block right after <body> on your website ===== -->
+<div id="ci-intro" style="position:fixed;inset:0;z-index:2147483647;touch-action:none;pointer-events:auto">
+  <canvas style="display:block;width:100%;height:100%"></canvas>
+</div>
+<noscript><style>#ci-intro{display:none}</style></noscript>
+<script>
+(function () {
+  var root = document.getElementById('ci-intro');
+  if (!root) return;
+  var cv = root.querySelector('canvas');
+  var ctx = cv.getContext('2d');
+
+  // Offscreen canvas that accumulates the hand-eraser mask while the 3D logo stays LIVE & MOVING
+  var maskCv = document.createElement('canvas');
+  var mctx = maskCv.getContext('2d');
+
+  // Timing (ms): intro reveal + live hover hold, then erase while logo keeps moving
+  var ERASE_START = 2800;
+  var ERASE_DUR   = 2100;
+
+  var oldOverflow = document.documentElement.style.overflow;
+  document.documentElement.style.overflow = 'hidden';
+
+  var W = 0, H = 0, DPR = 1, raf = 0, start = 0, lastP = 0, finished = false;
+  var mouseX = 0, mouseY = 0, targetMX = 0, targetMY = 0;
+
+  // ── Exact 2D contours of your geometric chamfered "C" + floating cube dot (centered around 0,0) ──
+  // Coordinates in local logo space (~ -220..220)
+  var C_POLY = [
+    [-195, -92],
+    [-108, -172],
+    [138, -172],
+    [186, -118],
+    [142, -52],
+    [-46, -52],
+    [-66, -30],
+    [-66,  32],
+    [-46,  54],
+    [148,  54],
+    [194, 114],
+    [136, 174],
+    [-108, 174],
+    [-195,  94]
+  ];
+
+  // Glossy white highlight shard on upper-left bevel (in same local space)
+  var C_HIGHLIGHT = [
+    [-156, -74],
+    [-92, -138],
+    [  8, -138],
+    [-48, -110],
+    [-106, -56]
+  ];
+
+  // Floating cube on upper-right (clean gap from C arm, matching original logo)
+  var DOT_POLY = [
+    [206, -124],
+    [290, -124],
+    [290,  -38],
+    [206,  -38]
+  ];
+
+  // Center pivot offset so C + dot feel optically centered
+  var CX_OFF = -32, CY_OFF = 0;
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function easeOutCubic(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 3); }
+  function easeOutBack(t) {
+    t = clamp(t, 0, 1);
+    var c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    cv.width = Math.round(W * DPR);
+    cv.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    // Preserve existing eraser mask across resizes
+    var tmp = document.createElement('canvas');
+    tmp.width = maskCv.width || 1;
+    tmp.height = maskCv.height || 1;
+    if (maskCv.width > 0 && maskCv.height > 0) tmp.getContext('2d').drawImage(maskCv, 0, 0);
+    maskCv.width = cv.width;
+    maskCv.height = cv.height;
+    mctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (lastP > 0) mctx.drawImage(tmp, 0, 0, W, H);
+  }
+
+  function onMove(e) {
+    var x = e.touches ? e.touches[0].clientX : e.clientX;
+    var y = e.touches ? e.touches[0].clientY : e.clientY;
+    targetMX = (x / Math.max(1, W) - 0.5) * 2;
+    targetMY = (y / Math.max(1, H) - 0.5) * 2;
+  }
+
+  function done() {
+    if (finished) return;
+    finished = true;
+    cancelAnimationFrame(raf);
+    removeEventListener('resize', resize);
+    removeEventListener('mousemove', onMove);
+    removeEventListener('touchmove', onMove);
+    document.documentElement.style.overflow = oldOverflow;
+    root.remove();
+  }
+
+  // ── Lightweight 3D Projection & Real Extruded Mesh Renderer ──
+  function rotate3D(x, y, z, rx, ry, rz) {
+    // Rotate Z
+    var cz = Math.cos(rz), sz = Math.sin(rz);
+    var x1 = x * cz - y * sz;
+    var y1 = x * sz + y * cz;
+    var z1 = z;
+    // Rotate Y
+    var cy = Math.cos(ry), sy = Math.sin(ry);
+    var x2 = x1 * cy + z1 * sy;
+    var y2 = y1;
+    var z2 = -x1 * sy + z1 * cy;
+    // Rotate X
+    var cx = Math.cos(rx), sx = Math.sin(rx);
+    var y3 = y2 * cx - z2 * sx;
+    var z3 = y2 * sx + z2 * cx;
+    return [x2, y3, z3];
+  }
+
+  function project(p, cx, cy, scale) {
+    var fov = 980;
+    var k = fov / (fov - p[2]);
+    return [cx + p[0] * scale * k, cy + p[1] * scale * k, p[2], k];
+  }
+
+  function drawPolyPath(pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  }
+
+  function drawExtrudedShape(poly, depth, rx, ry, rz, cx, cy, scale, offset3D, shinePhase, highlightPoly) {
+    var halfD = depth * 0.5;
+    var n = poly.length;
+    var front3 = [], back3 = [], front2 = [], back2 = [];
+
+    for (var i = 0; i < n; i++) {
+      var lx = poly[i][0] + CX_OFF + offset3D[0];
+      var ly = poly[i][1] + CY_OFF + offset3D[1];
+      var pf = rotate3D(lx, ly,  halfD + offset3D[2], rx, ry, rz);
+      var pb = rotate3D(lx, ly, -halfD + offset3D[2], rx, ry, rz);
+      front3.push(pf);
+      back3.push(pb);
+      front2.push(project(pf, cx, cy, scale));
+      back2.push(project(pb, cx, cy, scale));
+    }
+
+    // Light vector from upper-left-front for crisp studio metallic shading
+    var L = [-0.52, -0.64, 0.56];
+
+    // Collect extruded side quads and depth-sort (painter's algorithm)
+    var quads = [];
+    for (var i = 0; i < n; i++) {
+      var j = (i + 1) % n;
+      var a = front3[i], b = front3[j], c = back3[j], d = back3[i];
+      // Outward face normal = (b - a) x (d - a)
+      var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      var vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+      var nx = uy * vz - uz * vy;
+      var ny = uz * vx - ux * vz;
+      var nz = ux * vy - uy * vx;
+      var nl = Math.hypot(nx, ny, nz) || 1;
+      nx /= nl; ny /= nl; nz /= nl;
+
+      var avgZ = (a[2] + b[2] + c[2] + d[2]) * 0.25;
+      var ndotl = clamp(nx * L[0] + ny * L[1] + nz * L[2], -1, 1);
+      quads.push({
+        pts: [front2[i], front2[j], back2[j], back2[i]],
+        z: avgZ,
+        shade: ndotl
+      });
+    }
+    quads.sort(function (q1, q2) { return q1.z - q2.z; });
+
+    // Soft floating drop shadow underneath the 3D mesh
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = 46 * scale;
+    ctx.shadowOffsetY = 26 * scale;
+    drawPolyPath(back2);
+    ctx.fillStyle = '#08090c';
+    ctx.fill();
+    ctx.restore();
+
+    // Bold dark cel/bevel outer silhouette behind back & sides
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Draw back face dark cap
+    drawPolyPath(back2);
+    ctx.fillStyle = '#090a0d';
+    ctx.fill();
+    ctx.lineWidth = Math.max(4, 13 * scale);
+    ctx.strokeStyle = '#07080a';
+    ctx.stroke();
+
+    // Draw metallic brushed-slate 3D extruded side walls
+    for (var q = 0; q < quads.length; q++) {
+      var item = quads[q];
+      var lum = Math.round(138 + item.shade * 58);
+      var r = clamp(lum, 86, 212);
+      var g = clamp(lum + 2, 88, 215);
+      var bl = clamp(lum + 6, 92, 222);
+      drawPolyPath(item.pts);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + bl + ')';
+      ctx.fill();
+      ctx.lineWidth = Math.max(2.5, 6.5 * scale);
+      ctx.strokeStyle = '#0a0b0e';
+      ctx.stroke();
+    }
+
+    // Draw glossy crimson front face with subtle 3D gradient
+    ctx.save();
+    drawPolyPath(front2);
+    var fg = ctx.createLinearGradient(cx - 210 * scale, cy - 190 * scale, cx + 210 * scale, cy + 190 * scale);
+    fg.addColorStop(0, '#ff2e42');
+    fg.addColorStop(0.55, '#f2162b');
+    fg.addColorStop(1, '#c40a1d');
+    ctx.fillStyle = fg;
+    ctx.fill();
+    ctx.lineWidth = Math.max(3, 9.5 * scale);
+    ctx.strokeStyle = '#090a0d';
+    ctx.stroke();
+
+    // Clip inside front face for specular highlight + animated sheen sweep
+    ctx.clip();
+
+    // Crisp white upper-left bevel highlight (iconic part of your logo)
+    if (highlightPoly) {
+      var h2 = [];
+      for (var k = 0; k < highlightPoly.length; k++) {
+        var hp = rotate3D(
+          highlightPoly[k][0] + CX_OFF + offset3D[0],
+          highlightPoly[k][1] + CY_OFF + offset3D[1],
+          halfD + 1 + offset3D[2],
+          rx, ry, rz
+        );
+        h2.push(project(hp, cx, cy, scale));
+      }
+      drawPolyPath(h2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.fill();
+    }
+
+    // Animated glossy light sweep across the red face
+    if (shinePhase > 0 && shinePhase < 1) {
+      ctx.save();
+      ctx.translate(cx + (-340 + shinePhase * 680) * scale, cy);
+      ctx.rotate(0.42);
+      var sg = ctx.createLinearGradient(-70 * scale, 0, 70 * scale, 0);
+      sg.addColorStop(0, 'rgba(255,255,255,0)');
+      sg.addColorStop(0.5, 'rgba(255,255,255,0.42)');
+      sg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(-70 * scale, -360 * scale, 140 * scale, 720 * scale);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // ── Organic Hand-Drawn Bristle Eraser (draws onto maskCv while logo keeps moving!) ──
+  var STROKES = 7;
+  function wipePoint(p) {
+    var x = p * STROKES;
+    var i = Math.min(Math.floor(x), STROKES - 1);
+    var f = x - i;
+    var e = f < 0.5 ? 2 * f * f : 1 - 2 * (1 - f) * (1 - f);
+    var d = Math.hypot(W, H);
+    var half = (W * H / d) * 1.24;
+    var side = i % 2 ? 1 : -1;
+    var across = side * half * (1 - 2 * e);
+    var along = d * (i + e) / STROKES;
+    return {
+      x: (W * along - H * across) / d,
+      y: (H * along + W * across) / d
+    };
+  }
+
+  var bristles = [];
+  for (var i = 0; i < 64; i++) {
+    bristles.push({
+      o: (i / 63 - 0.5) + (Math.random() - 0.5) * 0.05,
+      w: 0.022 + Math.random() * 0.048,
+      j: (Math.random() - 0.5) * 56
+    });
+  }
+
+  var activeTip = null;
+
+  function stampErase(from, to) {
+    var size = Math.hypot(W, H) * 0.31;
+    var steps = Math.max(1, Math.ceil((to - from) * 380));
+    mctx.save();
+    mctx.strokeStyle = '#000';
+    mctx.lineCap = 'round';
+    for (var s = 0; s < steps; s++) {
+      var a = wipePoint(from + (to - from) * s / steps);
+      var b = wipePoint(from + (to - from) * (s + 1) / steps);
+      activeTip = b;
+      var len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      var nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+      if (ny < 0) { nx = -nx; ny = -ny; }
+      for (var k = 0; k < bristles.length; k++) {
+        var h = bristles[k];
+        var o = h.o * size;
+        mctx.lineWidth = size * h.w;
+        mctx.beginPath();
+        mctx.moveTo(a.x + nx * o + h.j, a.y + ny * o);
+        mctx.lineTo(b.x + nx * o + h.j, b.y + ny * o);
+        mctx.stroke();
+      }
+    }
+    mctx.restore();
+  }
+
+  // Subtle floating ambient dust motes in the background
+  var motes = [];
+  for (var m = 0; m < 28; m++) {
+    motes.push({
+      x: Math.random(),
+      y: Math.random(),
+      r: 1.2 + Math.random() * 2.4,
+      sp: 0.25 + Math.random() * 0.55,
+      ph: Math.random() * Math.PI * 2
+    });
+  }
+
+  function drawScene(t) {
+    // Smooth cursor inertia
+    mouseX += (targetMX - mouseX) * 0.08;
+    mouseY += (targetMY - mouseY) * 0.08;
+
+    // 1. Deep studio crimson-to-obsidian radial backdrop
+    var bg = ctx.createRadialGradient(
+      W * (0.5 + mouseX * 0.06),
+      H * (0.46 + mouseY * 0.06),
+      0,
+      W * 0.5,
+      H * 0.5,
+      Math.max(W, H) * 0.78
+    );
+    bg.addColorStop(0, '#c81224');
+    bg.addColorStop(0.45, '#590611');
+    bg.addColorStop(1, '#09090d');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle floating studio embers/motes
+    ctx.save();
+    for (var i = 0; i < motes.length; i++) {
+      var mt = motes[i];
+      var mx = ((mt.x + Math.sin(t * 0.0004 * mt.sp + mt.ph) * 0.03) * W);
+      var my = (((mt.y - t * 0.00003 * mt.sp) % 1 + 1) % 1) * H;
+      ctx.fillStyle = 'rgba(255, 220, 225, 0.16)';
+      ctx.beginPath();
+      ctx.arc(mx, my, mt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 2. Entrance + Continuous Living 3D Motion (NEVER freezes during erase!)
+    var introP = clamp(t / 950, 0, 1);
+    var eBack = easeOutBack(introP);
+    var eCubic = easeOutCubic(introP);
+
+    // Hero isometric pose matching your logo + continuous smooth 3D orbit/float
+    var liveT = Math.max(0, t - 650) * 0.001;
+    var baseRX =  0.22 + Math.sin(liveT * 1.45) * 0.13 - mouseY * 0.16;
+    var baseRY = -0.32 + Math.cos(liveT * 1.15) * 0.18 + mouseX * 0.22;
+    var baseRZ = -0.20 + Math.sin(liveT * 0.90) * 0.05;
+
+    var rx = (1 - eCubic) * 0.55 + baseRX;
+    var ry = (1 - eCubic) * -1.05 + baseRY;
+    var rz = (1 - eCubic) * -0.45 + baseRZ;
+
+    var scale = (Math.min(W * 0.72, H * 0.56, 480) / 480) * (0.38 + 0.62 * eBack);
+    var floatY = Math.sin(t * 0.0024) * 10 * scale;
+    var cx = W * 0.5;
+    var cy = H * 0.5 + floatY;
+
+    ctx.save();
+    ctx.globalAlpha = clamp(t / 280, 0, 1);
+
+    // Repeating glossy light sweep every 2.2s
+    var shinePhase = ((t - 900) % 2200) / 780;
+
+    // Draw main 3D extruded "C"
+    drawExtrudedShape(C_POLY, 78, rx, ry, rz, cx, cy, scale, [0, 0, 0], shinePhase, C_HIGHLIGHT);
+
+    // Draw floating 3D cube dot (drops in at 480ms, then bobs independently!)
+    var dotP = clamp((t - 480) / 620, 0, 1);
+    if (dotP > 0) {
+      var dBack = easeOutBack(dotP);
+      var dotBobX = Math.sin(liveT * 1.8 + 1.1) * 7;
+      var dotBobY = Math.cos(liveT * 2.1) * 11;
+      var dotBobZ = Math.sin(liveT * 1.6) * 14;
+      var dropX = (1 - dBack) * 180 + dotBobX;
+      var dropY = (1 - dBack) * -260 + dotBobY;
+      var dotScale = scale * (0.4 + 0.6 * clamp(dotP * 1.4, 0, 1));
+      drawExtrudedShape(
+        DOT_POLY,
+        72,
+        rx + Math.sin(liveT * 1.9) * 0.08,
+        ry + Math.cos(liveT * 1.5) * 0.08,
+        rz + Math.sin(liveT * 1.3) * 0.06,
+        cx,
+        cy,
+        dotScale,
+        [dropX, dropY, dotBobZ],
+        shinePhase - 0.12,
+        null
+      );
+    }
+
+    ctx.restore();
+  }
+
+  function frame(now) {
+    if (!start) start = now;
+    var t = now - start;
+
+    // Always draw the LIVE moving 3D logo
+    drawScene(t);
+
+    // Once ERASE_START hits, accumulate organic brush-eraser strokes and cut them out of the LIVE frame
+    if (t >= ERASE_START) {
+      var p = clamp((t - ERASE_START) / ERASE_DUR, 0, 1);
+      if (p > lastP) {
+        stampErase(lastP, p);
+        lastP = p;
+      }
+
+      // Composite eraser mask onto the live moving 3D scene
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.drawImage(maskCv, 0, 0, W, H);
+      ctx.restore();
+
+      if (p >= 1) {
+        cv.style.transition = 'opacity 0.35s ease-out';
+        cv.style.opacity = '0';
+        setTimeout(done, 360);
+        return;
+      }
+    }
+
+    raf = requestAnimationFrame(frame);
+  }
+
+  try {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      resize();
+      drawScene(1600);
+      setTimeout(done, 1100);
+    } else {
+      resize();
+      addEventListener('resize', resize);
+      addEventListener('mousemove', onMove, { passive: true });
+      addEventListener('touchmove', onMove, { passive: true });
+      raf = requestAnimationFrame(frame);
+    }
+  } catch (e) {
+    done();
+  }
+})();
+</script>
+<!-- ===== INTRO END ===== -->
+
+<!-- Demo content only: your real website goes here -->
+<main>
+  <h1>Your Website</h1>
+  <p>The 3D logo stayed alive &amp; moving while being erased away.</p>
+  <button class="replay-btn" onclick="location.reload()">↻ Replay Intro</button>
+</main>
+</body>
+</html>
